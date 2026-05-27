@@ -8,6 +8,8 @@ import (
 
 	"ai-gateway/internal/queue"
 
+	"ai-gateway/internal/limiter"
+
 	"github.com/gin-gonic/gin"
 )
 
@@ -19,6 +21,7 @@ func main() {
 	router := gin.Default()
 
 	router.Use(middleware.RequestLogger())
+	router.Use(limiter.RateLimiter())
 
 	router.GET("/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
