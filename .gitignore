@@ -1,23 +1,66 @@
-# Binaries
+# =========================
+# Environment Variables
+# =========================
+.env
+
+# =========================
+# Go Build Files
+# =========================
 *.exe
 *.exe~
 *.dll
 *.so
 *.dylib
+*.test
 
-# Go build files
+# =========================
+# Go Coverage
+# =========================
+*.out
+coverage.out
+
+# =========================
+# Build Directories
+# =========================
 bin/
 dist/
+build/
 
-# Dependency directories
+# =========================
+# Dependency Directories
+# =========================
 vendor/
 
-# IDE
+# =========================
+# IDE / Editor Files
+# =========================
 .vscode/
+.idea/
 
-# Environment files
-.env
-
-# OS files
+# =========================
+# OS Generated Files
+# =========================
 .DS_Store
 Thumbs.db
+
+# =========================
+# Logs
+# =========================
+*.log
+
+# =========================
+# Docker
+# =========================
+docker-data/
+
+# =========================
+# Temporary Files
+# =========================
+tmp/
+temp/
+
+# =========================
+# Grafana / Prometheus Local Data
+# =========================
+grafana-data/
+prometheus-data/
