@@ -1,253 +1,455 @@
-Distributed AI Inference Gateway
+# 🚀 Distributed AI Inference Gateway
 
-A production-oriented distributed AI inference gateway built in Go using Gin, Redis, Docker, and goroutines.
-The system is designed to handle asynchronous AI inference workloads with low-latency API responses, Redis-backed distributed queues, concurrent worker pools, and provider abstraction for multiple AI providers.
+> A production-oriented, scalable AI inference gateway built in Go — featuring distributed queues, concurrent worker pools, real-time streaming, Redis-backed rate limiting, and a full observability stack with Prometheus and Grafana.
 
-Features
-Distributed asynchronous AI job processing
-Redis-backed job queue architecture
-Concurrent worker pool using goroutines
-Low-latency API response design
-Provider abstraction layer for OpenAI and Gemini
-Dynamic provider routing via query parameters
-Modular production-style backend architecture
-Custom middleware for request logging and monitoring
-Dockerized Redis infrastructure
-Scalable consumer-worker architecture
-Queue-based background inference execution
-Foundation for observability, rate limiting, and streaming
-Tech Stack
-Technology	Purpose
-Go	Backend language
-Gin	HTTP framework
-Redis	Distributed queue and shared state
-Docker	Infrastructure containerization
-Goroutines	Concurrent worker execution
-REST APIs	Client communication
-JSON	Request/response serialization
-System Architecture
+---
+
+## Table of Contents
+
+- [Overview](#overview)
+- [Architecture](#architecture)
+- [Tech Stack](#tech-stack)
+- [Project Structure](#project-structure)
+- [Core Features](#core-features)
+- [Setup & Installation](#setup--installation)
+- [API Endpoints](#api-endpoints)
+- [Observability & Monitoring](#observability--monitoring)
+- [Scalability Design](#scalability-design)
+- [Engineering Highlights](#engineering-highlights)
+- [Future Improvements](#future-improvements)
+- [Learning Outcomes](#learning-outcomes)
+
+---
+
+## Overview
+
+This project simulates a **production-grade AI inference gateway** — the kind of backend infrastructure that powers real-world AI platforms. It is built around the principles of distributed systems engineering: asynchronous job processing, concurrent execution, provider abstraction, and deep observability.
+
+Rather than building a simple proxy, this gateway implements the full backend pipeline:
+- Incoming API requests are enqueued into **Redis-backed distributed queues**
+- Background **goroutine worker pools** consume and process jobs asynchronously
+- AI responses are delivered either **synchronously** or via **Server-Sent Events (SSE) streaming**
+- Every request is guarded by **distributed rate limiting** and instrumented with **Prometheus metrics**
+- Live system health is visible in **Grafana dashboards**
+
+---
+
+## Architecture
+
+### System Architecture
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                        CLIENT                               │
+└─────────────────────────┬───────────────────────────────────┘
+                          │ HTTP Request
+                          ▼
+┌─────────────────────────────────────────────────────────────┐
+│                   GIN API GATEWAY                           │
+│                   (Port :8080)                              │
+└─────────────────────────┬───────────────────────────────────┘
+                          │
+                          ▼
+┌─────────────────────────────────────────────────────────────┐
+│                  MIDDLEWARE CHAIN                           │
+│   ┌──────────────┐  ┌───────────────┐  ┌────────────────┐  │
+│   │ Request Log  │→ │ Rate Limiter  │→ │ Prometheus     │  │
+│   │ (Structured) │  │ (Redis-backed)│  │ Metrics        │  │
+│   └──────────────┘  └───────────────┘  └────────────────┘  │
+└─────────────────────────┬───────────────────────────────────┘
+                          │
+             ┌────────────┴────────────┐
+             ▼                         ▼
+┌────────────────────┐    ┌───────────────────────┐
+│   SYNC HANDLER     │    │   SSE STREAM HANDLER   │
+│   POST /chat       │    │   GET /stream          │
+└────────┬───────────┘    └────────────┬───────────┘
+         │                             │
+         ▼                             ▼
+┌─────────────────────────────────────────────────────────────┐
+│                    REDIS QUEUE                              │
+│              (Distributed Job Queue)                        │
+└─────────────────────────┬───────────────────────────────────┘
+                          │ Jobs dequeued by workers
+                          ▼
+┌─────────────────────────────────────────────────────────────┐
+│              CONCURRENT WORKER POOL                         │
+│   ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐  │
+│   │ Worker 1 │  │ Worker 2 │  │ Worker 3 │  │ Worker N │  │
+│   └──────────┘  └──────────┘  └──────────┘  └──────────┘  │
+└─────────────────────────┬───────────────────────────────────┘
+                          │
+                          ▼
+┌─────────────────────────────────────────────────────────────┐
+│             AI PROVIDER ABSTRACTION LAYER                   │
+│   ┌─────────────────────────────────────────────────────┐   │
+│   │              Provider Interface                     │   │
+│   └───────────────────┬─────────────────────────────────┘   │
+│                       │                                     │
+│          ┌────────────┴────────────┐                        │
+│          ▼                         ▼                        │
+│   ┌─────────────┐        ┌──────────────────┐               │
+│   │  OpenRouter │        │  Future Provider  │               │
+│   │  Provider   │        │  (Pluggable)      │               │
+│   └─────────────┘        └──────────────────┘               │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### Streaming Flow
+
+```
 Client
-   ↓
-Gin API Gateway
-   ↓
-Middleware Layer
-   ↓
-Redis Queue (Producer)
-   ↓
-Concurrent Worker Pool
-   ↓
-AI Provider Layer
-   ↓
-OpenAI / Gemini
-Current Workflow
-Request Flow
-Client Request
-   ↓
-POST /chat
-   ↓
-Request Validation
-   ↓
-Job Added To Redis Queue
-   ↓
-Immediate API Response Returned
-   ↓
-Background Worker Consumes Job
-   ↓
-AI Provider Processes Request
-Project Structure
-# Project Structure
+  │
+  │  GET /stream?prompt=<query>
+  ▼
+SSE Endpoint (Persistent HTTP Connection)
+  │
+  │  Chunked Transfer Encoding
+  ▼
+AI Provider (OpenRouter)
+  │
+  │  Token-by-token streaming response
+  ▼
+Client receives incremental chunks in real-time
+```
 
-```text
+### Observability Flow
+
+```
+Gin Middleware
+  │  Instruments every request
+  ▼
+Prometheus Metrics (/metrics)
+  │  Scraped every 15s
+  ▼
+Prometheus Server (Port :9090)
+  │  Data source
+  ▼
+Grafana Dashboards (Port :3000)
+  │
+  ├── HTTP Requests Total
+  ├── Queue Jobs Processed
+  ├── Rate Limited Requests
+  ├── Request Latency (p50/p95/p99)
+  └── Goroutine Concurrency
+```
+
+---
+
+## Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Language | Go |
+| HTTP Framework | Gin |
+| Queue / Cache | Redis 7 |
+| Concurrency | Goroutines |
+| Streaming | Server-Sent Events (SSE) |
+| Metrics | Prometheus |
+| Dashboards | Grafana |
+| AI Provider | OpenRouter API |
+| Containerization | Docker |
+| Config | `.env` / Environment Variables |
+
+---
+
+## Project Structure
+
+```
 ai-gateway/
+├── main.go                        # Entry point, graceful shutdown
+├── .env                           # API keys and config (gitignored)
+├── docker-compose.yml             # Prometheus + Redis + Grafana
 │
 ├── internal/
-│   ├── handlers/
-│   │   └── chat.go
+│   ├── handlers/                  # HTTP request handlers
+│   │   ├── chat.go                # POST /chat handler
+│   │   └── stream.go              # GET /stream SSE handler
 │   │
-│   ├── middleware/
-│   │   └── logger.go
+│   ├── providers/                 # AI provider abstraction
+│   │   ├── provider.go            # Provider interface
+│   │   └── openrouter.go          # OpenRouter implementation
 │   │
-│   ├── models/
-│   │   ├── chat.go
-│   │   └── job.go
+│   ├── services/                  # Business logic layer
+│   │   └── inference.go           # Inference orchestration
 │   │
-│   ├── providers/
-│   │   ├── provider.go
-│   │   ├── openai.go
-│   │   └── gemini.go
+│   ├── queue/                     # Distributed queue
+│   │   ├── queue.go               # Redis queue implementation
+│   │   └── worker.go              # Worker pool logic
 │   │
-│   ├── queue/
-│   │   ├── redis.go
-│   │   └── worker.go
+│   ├── middleware/                # Middleware chain
+│   │   ├── logger.go              # Structured request logging
+│   │   ├── ratelimit.go           # Rate limiter integration
+│   │   └── metrics.go             # Prometheus instrumentation
 │   │
-│   └── services/
-│       └── chat_service.go
+│   ├── metrics/                   # Prometheus metric definitions
+│   │   └── metrics.go
+│   │
+│   ├── limiter/                   # Redis rate limiter
+│   │   └── limiter.go
+│   │
+│   └── models/                    # Shared data models
+│       └── models.go
 │
-├── docker-compose.yml
-├── go.mod
-├── go.sum
-├── main.go
-└── README.md
+└── prometheus.yml                 # Prometheus scrape config
 ```
-Key Engineering Concepts Implemented
-1. Provider Abstraction Layer
 
-Implemented an interface-driven provider architecture allowing dynamic switching between AI providers without modifying business logic.
+---
 
+## Core Features
+
+### 1. Distributed Queue Architecture
+
+AI inference jobs are never processed inline. Incoming requests are serialized and pushed into a **Redis-backed distributed queue**. Background workers consume jobs asynchronously, fully decoupling the API layer from the compute layer — a pattern used in production AI platforms.
+
+### 2. Concurrent Worker Pool
+
+Multiple goroutines run in parallel as persistent workers, each consuming from the shared Redis queue. This enables **horizontal throughput scaling** without blocking on individual inference calls.
+
+### 3. Provider Abstraction Layer
+
+AI providers are hidden behind a Go interface. Swapping providers (OpenRouter → Anthropic → custom model) requires no changes to handlers or business logic — only a new interface implementation.
+
+```go
 type AIProvider interface {
-    Generate(prompt string) (string, error)
+    Complete(ctx context.Context, prompt string) (string, error)
+    Stream(ctx context.Context, prompt string) (<-chan string, error)
 }
+```
 
-Supported Providers:
+### 4. Real-Time Streaming via SSE
 
-OpenAI
-Gemini
-2. Redis-Based Distributed Queue
+The `/stream` endpoint establishes a **persistent HTTP connection** and delivers AI responses token-by-token using Server-Sent Events — identical in architecture to ChatGPT's streaming responses.
 
-AI inference jobs are pushed into Redis queues for asynchronous background processing.
+### 5. Distributed Rate Limiting
 
-Producer → Redis Queue → Consumer Workers
+Rate limiting is enforced at the middleware layer using Redis as the shared state store. Each client IP is tracked across the distributed system, preventing abuse without relying on in-process memory.
 
-Benefits:
+### 6. Full Observability Stack
 
-Decouples API layer from inference processing
-Improves API responsiveness
-Enables horizontal scalability
-Supports long-running AI workloads
-3. Concurrent Worker Pool
+Custom Prometheus metrics are instrumented at every layer — HTTP, queue, workers, and runtime. Grafana dashboards provide live visibility into the entire system.
 
-Implemented concurrent job processing using goroutines.
+**Exposed metrics:**
+- `http_requests_total` — request count by endpoint and status
+- `http_request_duration_seconds` — latency histograms
+- `queue_jobs_processed_total` — worker throughput
+- `rate_limited_requests_total` — rate limit enforcement events
+- `go_goroutines` — concurrency level
 
-go queue.StartWorker(i)
+### 7. Graceful Shutdown
 
-Capabilities:
+The server captures `SIGINT`/`SIGTERM` signals and performs an orderly shutdown — draining in-flight requests and cleanly stopping workers before exit.
 
-Parallel job execution
-Multiple queue consumers
-Scalable background processing
-Non-blocking API architecture
-4. Middleware Architecture
+---
 
-Custom middleware added for:
+## Setup & Installation
 
-Request logging
-Request timing
-Response status monitoring
+### Prerequisites
 
-This architecture is designed to support:
+- Go 1.21+
+- Docker & Docker Compose
+- OpenRouter API Key
 
-Authentication
-Rate limiting
-Metrics
-Tracing
-Observability
-API Endpoints
-Health Check
-GET /health
+### 1. Clone the repository
 
-Response:
+```bash
+git clone https://github.com/yourusername/ai-gateway.git
+cd ai-gateway
+```
 
-{
-  "status": "AI Gateway Running"
-}
-Chat Request
-POST /chat?provider=openai
+### 2. Configure environment variables
 
-Request Body:
+```bash
+cp .env.example .env
+```
 
-{
-  "prompt": "hello world"
-}
+```env
+OPENROUTER_API_KEY=your_api_key_here
+REDIS_ADDR=localhost:6379
+PORT=8080
+RATE_LIMIT_REQUESTS=10
+RATE_LIMIT_WINDOW=60
+```
 
-Response:
+### 3. Start infrastructure (Redis, Prometheus, Grafana)
 
-{
-  "message": "Job added to queue"
-}
-Running The Project
-Clone Repository
-git clone <your-repo-url>
-cd distributed-ai-gateway-go
-Start Redis
-docker compose up -d
-Run Server
+```bash
+docker-compose up -d
+```
+
+Verify containers are running:
+
+```bash
+docker ps
+```
+
+You should see `prometheus`, `redis`, and `grafana` containers active.
+
+> 📸 **Screenshot:** `docker`
+>
+> ![Docker containers running](./ss/docker.png)
+
+### 4. Run the gateway
+
+```bash
 go run main.go
-Example Logs
+```
 
+### 5. Access services
 
-###API Request
+| Service | URL |
+|---|---|
+| AI Gateway API | http://localhost:8080 |
+| Prometheus | http://localhost:9090 |
+| Grafana | http://localhost:3000 |
 
-Request started
-Job pushed to Redis queue
-Request completed
+---
 
+## API Endpoints
 
-### Worker Processing
+### `POST /chat` — Synchronous Inference
 
+Submits a prompt and receives a complete AI response.
 
-Worker 1 processing job
-OpenAI processing started: job-1
-OpenAI processing completed: job-1
-Worker 1 completed job
+```bash
+curl -X POST http://localhost:8080/chat?provider=openai \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "Explain Redis queues in one sentence"}'
+```
 
+**Response:**
+```json
+{
+  "response": "Redis queues are FIFO data structures..."
+}
+```
 
-### Scalability Design
+**Rate limit exceeded (429):**
+```json
+{
+  "error": "Rate limit exceeded"
+}
+```
 
+> 📸 **Screenshots:**
+>
+> ![Rate limit exceeded](./ss/ratelimit.png)
+>
+> ![Worker processing job](./ss/worker.png)
 
-The architecture is designed for horizontal scalability.
+---
 
-Future improvements can include:
+### `GET /stream` — Streaming Inference (SSE)
 
-Distributed worker deployment
-Kubernetes orchestration
-Auto-scaling workers
-Multi-region Redis clusters
-Distributed tracing
-Queue retry mechanisms
+Opens a persistent HTTP connection and streams the AI response incrementally, token by token.
 
-### Planned Enhancements
+```bash
+curl -N "http://localhost:8080/stream?prompt=Explain%20Redis%20queues"
+```
 
+**Response (streamed chunks):**
+```
+data: Queues
 
-Redis-backed distributed rate limiting
-Prometheus metrics integration
-Grafana observability dashboards
-Real OpenAI/Gemini API integration
-Streaming responses (SSE/WebSockets)
-Graceful shutdown handling
-Config-driven environment management
-Retry and dead-letter queue mechanisms
-Request authentication and API keys
-Kubernetes deployment support
-Load testing and benchmarking
+data: are
 
-### Engineering Highlights
+data: FIFO
 
-Engineered asynchronous AI inference pipeline with Redis-backed queues
-Built concurrent worker pool architecture using goroutines
-Implemented provider abstraction for dynamic AI routing
-Designed low-latency API response architecture
-Structured backend using production-style modular layering
-Developed scalable distributed processing foundation
+data: (First-In-First-Out)
 
-### Learning Outcomes
+data: data structures...
+```
 
-This project demonstrates practical implementation of:
+> 📸 **Screenshot:** ![SSE streaming response](./ss/chat_stream.png)
 
-Distributed systems fundamentals
-Go concurrency patterns
-Queue-based architectures
-Worker pool design
-Middleware systems
-Backend scalability concepts
-Infrastructure orchestration with Docker
-Redis integration in distributed systems
+---
 
-### Future Goal
+### `GET /metrics` — Prometheus Metrics
 
-The long-term goal of this project is to evolve into a production-grade AI gateway capable of:
+Exposes all instrumented metrics for Prometheus scraping.
 
-handling high-concurrency inference traffic,
-dynamically routing across multiple LLM providers,
-enforcing distributed rate limits,
-providing real-time observability,
-and supporting scalable cloud-native deployments.
+```bash
+curl http://localhost:8080/metrics
+```
+
+---
+
+## Observability & Monitoring
+
+### Prometheus Metrics
+
+All metrics are instrumented using the official `prometheus/client_golang` library and exposed at `/metrics`. The Prometheus server scrapes this endpoint every 15 seconds.
+
+### Grafana Dashboards
+
+Import the dashboard JSON or manually configure panels pointing to the Prometheus data source at `http://host.docker.internal:9090`.
+
+**Live dashboard panels:**
+- **HTTP Requests Total** — cumulative request count over time
+- **Queue Jobs Processed** — worker throughput
+- **Rate Limited Requests** — rate enforcement visibility
+- **Go Goroutines** — concurrency health at runtime
+
+> 📸 **Screenshot:** ![Grafana dashboard](./ss/garfanadashboard.png)
+
+---
+
+## Scalability Design
+
+The gateway is designed with horizontal scalability as a first-class concern:
+
+**Stateless API Layer** — The Gin gateway holds no in-process request state. Multiple instances can run behind a load balancer simultaneously.
+
+**Distributed Queue** — Redis acts as the shared queue broker. Any number of gateway instances can enqueue jobs; any number of worker instances can consume them.
+
+**Distributed Rate Limiting** — Rate limit counters live in Redis, not in-process memory. This means limits are enforced correctly across all instances.
+
+**Worker Pool Scaling** — The worker pool size is configurable. Workers can be scaled independently of the API layer, allowing compute resources to be allocated based on queue depth.
+
+**Provider Abstraction** — The AI provider layer is fully pluggable. Additional models or providers can be added without touching the queue, worker, or middleware layers.
+
+---
+
+## Engineering Highlights
+
+- **Producer-Consumer Pattern** — Full Redis-backed producer-consumer pipeline decoupling ingestion from processing
+- **Interface-Driven Design** — Provider abstraction enables zero-friction extensibility
+- **Real SSE Streaming** — Persistent HTTP connections with chunked token delivery, not simulated
+- **Middleware Chain** — Composable middleware for logging, rate limiting, and metrics — clean separation of cross-cutting concerns
+- **Goroutine Worker Pool** — Concurrent workers with controlled lifecycle managed via Go channels
+- **Signal Handling** — Production-style graceful shutdown on `SIGINT`/`SIGTERM`
+- **Metrics-First Architecture** — Observability instrumented at design time, not bolted on later
+- **Containerized Infrastructure** — Full stack orchestrated via Docker Compose for reproducible environments
+
+---
+
+## Future Improvements
+
+- **Circuit Breaker** — Add circuit breaker pattern around AI provider calls to handle upstream failures gracefully
+- **Job Retry Logic** — Dead-letter queue for failed inference jobs with configurable retry backoff
+- **Multi-Provider Routing** — Intelligent routing between providers based on latency, cost, or model capability
+- **Autoscaling Workers** — Dynamically scale worker count based on Redis queue depth metrics
+- **JWT Authentication** — Per-user authentication and request attribution
+- **WebSocket Support** — Upgrade SSE streaming to bidirectional WebSocket for interactive use cases
+- **Distributed Tracing** — Integrate OpenTelemetry for end-to-end request tracing across services
+- **Request Caching** — Redis-backed semantic caching for repeated or similar prompts
+- **gRPC Interface** — Expose internal service interfaces over gRPC for service-to-service communication
+
+---
+
+## Learning Outcomes
+
+Building this project provided hands-on experience with production backend engineering patterns that are directly applicable to real-world distributed systems:
+
+- Designing **producer-consumer architectures** with Redis as the shared broker
+- Writing **concurrent Go** with goroutines, channels, and worker pool patterns
+- Building **modular middleware chains** in a production HTTP framework
+- Implementing **SSE streaming** over persistent HTTP connections
+- Instrumenting **Prometheus metrics** at every layer of the stack
+- Containerizing a **multi-service infrastructure** with Docker Compose
+- Practicing **interface-based design** for extensible, loosely coupled systems
+- Engineering **graceful shutdown** for zero data loss on process termination
+
+---
+
+<p align="center">Built with Go · Redis · Prometheus · Grafana · Docker</p>
